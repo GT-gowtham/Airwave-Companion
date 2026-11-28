@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Airwave" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#EFF2F7</item>
+        <item name="android:statusBarColor">#EFF2F7</item>
+        <item name="android:navigationBarColor">#EFF2F7</item>
+    </style>
+</resources>
