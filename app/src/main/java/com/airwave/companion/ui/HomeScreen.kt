@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.airwave.companion.AudioStatus
+import com.airwave.companion.ConnectPopup
 import com.airwave.companion.EqEngine
 import com.airwave.companion.Headset
 import com.airwave.companion.Media
@@ -65,9 +66,15 @@ fun HomeScreen(onOpenEq: () -> Unit) {
     val theme by ThemePrefs.mode.collectAsState()
     var menu by remember { mutableStateOf(false) }
     val connected = hs.device != null
+    var popupOn by remember { mutableStateOf(ConnectPopup.enabled(ctx)) }
+    var canOverlay by remember { mutableStateOf(ConnectPopup.hasPermission(ctx)) }
 
     LaunchedEffect(Unit) {
-        while (true) { Headset.refresh(); AudioStatus.refresh(); delay(5_000) }
+        while (true) {
+            Headset.refresh(); AudioStatus.refresh()
+            canOverlay = ConnectPopup.hasPermission(ctx) // picks up the permission after returning from Settings
+            delay(2_000)
+        }
     }
 
     Column(
@@ -88,6 +95,18 @@ fun HomeScreen(onOpenEq: () -> Unit) {
                             onClick = { ThemePrefs.set(ctx, m); menu = false },
                         )
                     }
+                    DropdownMenuItem(
+                        text = { Text((if (popupOn) "✓  " else "     ") + "Connect pop-up") },
+                        onClick = {
+                            popupOn = !popupOn; ConnectPopup.setEnabled(ctx, popupOn); menu = false
+                            if (popupOn && !canOverlay) ConnectPopup.openPermissionSettings(ctx)
+                        },
+                    )
+                    DropdownMenuItem(text = { Text("     Show pop-up now") }, onClick = {
+                        menu = false
+                        if (!canOverlay) ConnectPopup.openPermissionSettings(ctx)
+                        else ConnectPopup.show(ctx.applicationContext, hs.device, hs.name ?: "Noise Airwave Max XR")
+                    })
                     DropdownMenuItem(text = { Text("     Bluetooth settings") }, onClick = {
                         menu = false; ctx.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
                     })
@@ -137,6 +156,21 @@ fun HomeScreen(onOpenEq: () -> Unit) {
                 "Connect", color = g.accent, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clickable { ctx.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }.padding(6.dp),
             )
+        }
+
+        if (popupOn && !canOverlay) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth().glass(g, RoundedCornerShape(16.dp))
+                    .clickable { ConnectPopup.openPermissionSettings(ctx) }.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Show a pop-up when your Airwave connects",
+                    color = g.text, fontSize = 13.sp, modifier = Modifier.weight(1f),
+                )
+                Text("Allow", color = g.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
 
         Spacer(Modifier.height(16.dp))

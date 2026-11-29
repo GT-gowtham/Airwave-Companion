@@ -1,5 +1,7 @@
 package com.airwave.companion
 
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothDevice
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -30,6 +32,16 @@ class EqService : Service() {
         }
     }
 
+    /** Headphones gone → stop, which also removes the notification. */
+    private val disconnectReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            // Give Android a moment to update its routing, then check what's still connected.
+            android.os.Handler(mainLooper).postDelayed({
+                if (!headphonesConnected(this@EqService)) stopSelf()
+            }, 800)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         val nm = getSystemService(NotificationManager::class.java)
@@ -42,7 +54,7 @@ class EqService : Service() {
         val notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_fg)
             .setContentTitle("Equalizer is on")
-            .setContentText("Tap to adjust your Airwave sound")
+            .setContentText("Tap to adjust your Airwave sound · turns off when headphones disconnect")
             .setContentIntent(open)
             .setOngoing(true)
             .build()
@@ -59,12 +71,23 @@ class EqService : Service() {
             },
             ContextCompat.RECEIVER_EXPORTED,
         )
+        ContextCompat.registerReceiver(
+            this, disconnectReceiver,
+            IntentFilter().apply {
+                addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+                addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            },
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+        if (!headphonesConnected(this)) stopSelf()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    // Not sticky: if Android kills us, don't come back with a notification while nothing is connected.
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_NOT_STICKY
 
     override fun onDestroy() {
         unregisterReceiver(sessionReceiver)
+        unregisterReceiver(disconnectReceiver)
         EqEngine.releaseAll()
         super.onDestroy()
     }
@@ -73,7 +96,24 @@ class EqService : Service() {
 
     companion object {
         private const val CHANNEL = "eq"
-        fun start(ctx: Context) = ContextCompat.startForegroundService(ctx, Intent(ctx, EqService::class.java))
+        /** Starts only while Bluetooth headphones are playing audio for the phone. */
+        fun start(ctx: Context) {
+            if (!headphonesConnected(ctx)) return
+            try {
+                ContextCompat.startForegroundService(ctx, Intent(ctx, EqService::class.java))
+            } catch (e: Exception) {
+                // Android may refuse a background start; the app or the connect pop-up will retry.
+            }
+        }
+
+        /** True when a Bluetooth audio output (A2DP / LE audio) is connected. */
+        fun headphonesConnected(ctx: Context): Boolean =
+            ctx.getSystemService(android.media.AudioManager::class.java)
+                .getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+                .any {
+                    it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                        (Build.VERSION.SDK_INT >= 31 && it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
+                }
         fun stop(ctx: Context) { ctx.stopService(Intent(ctx, EqService::class.java)) }
     }
 }
