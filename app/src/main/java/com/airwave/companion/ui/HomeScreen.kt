@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.airwave.companion.AudioStatus
+import com.airwave.companion.CompanionLink
 import com.airwave.companion.ConnectPopup
 import com.airwave.companion.EqEngine
 import com.airwave.companion.Headset
@@ -68,11 +69,13 @@ fun HomeScreen(onOpenEq: () -> Unit) {
     val connected = hs.device != null
     var popupOn by remember { mutableStateOf(ConnectPopup.enabled(ctx)) }
     var canOverlay by remember { mutableStateOf(ConnectPopup.hasPermission(ctx)) }
+    val linked by CompanionLink.linked.collectAsState()
 
     LaunchedEffect(Unit) {
         while (true) {
             Headset.refresh(); AudioStatus.refresh()
             canOverlay = ConnectPopup.hasPermission(ctx) // picks up the permission after returning from Settings
+            CompanionLink.refresh(ctx)
             delay(2_000)
         }
     }
@@ -101,6 +104,10 @@ fun HomeScreen(onOpenEq: () -> Unit) {
                             popupOn = !popupOn; ConnectPopup.setEnabled(ctx, popupOn); menu = false
                             if (popupOn && !canOverlay) ConnectPopup.openPermissionSettings(ctx)
                         },
+                    )
+                    DropdownMenuItem(
+                        text = { Text((if (linked) "✓  Headphones linked" else "     Link headphones")) },
+                        onClick = { menu = false; if (!linked) CompanionLink.link(ctx, hs.device?.address) },
                     )
                     DropdownMenuItem(text = { Text("     Show pop-up now") }, onClick = {
                         menu = false
@@ -158,18 +165,22 @@ fun HomeScreen(onOpenEq: () -> Unit) {
             )
         }
 
-        if (popupOn && !canOverlay) {
+        // Setup banner: 1) allow drawing over apps, 2) link the headphones so Android wakes the app.
+        val setup: Pair<String, () -> Unit>? = when {
+            !popupOn -> null
+            !canOverlay -> "Show a pop-up when your Airwave connects" to { ConnectPopup.openPermissionSettings(ctx) }
+            !linked -> "Link your Airwave so the pop-up works when the app is closed" to { CompanionLink.link(ctx, hs.device?.address) }
+            else -> null
+        }
+        setup?.let { (msg, action) ->
             Spacer(Modifier.height(10.dp))
             Row(
                 Modifier.fillMaxWidth().glass(g, RoundedCornerShape(16.dp))
-                    .clickable { ConnectPopup.openPermissionSettings(ctx) }.padding(horizontal = 14.dp, vertical = 10.dp),
+                    .clickable(onClick = action).padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    "Show a pop-up when your Airwave connects",
-                    color = g.text, fontSize = 13.sp, modifier = Modifier.weight(1f),
-                )
-                Text("Allow", color = g.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(msg, color = g.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(if (!canOverlay) "Allow" else "Link", color = g.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 

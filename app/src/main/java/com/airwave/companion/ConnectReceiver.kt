@@ -24,15 +24,9 @@ class ConnectReceiver : BroadcastReceiver() {
         if (!Headset.isNoise(name)) return
 
         when (intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)) {
-            BluetoothProfile.STATE_CONNECTED -> {
-                ConnectPopup.show(ctx.applicationContext, device, name ?: "Noise Airwave Max XR")
-                EqEngine.init(ctx)
-                // Audio routing switches to the headphones a moment after the profile connects.
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                    if (EqEngine.state.value.enabled) EqService.start(ctx.applicationContext)
-                }, 1_500)
-            }
-            BluetoothProfile.STATE_DISCONNECTED -> EqService.stop(ctx.applicationContext)
+            BluetoothProfile.STATE_CONNECTED ->
+                ConnectEvents.connected(ctx.applicationContext, device, name ?: "Noise Airwave Max XR", source = "broadcast")
+            BluetoothProfile.STATE_DISCONNECTED -> ConnectEvents.disconnected(ctx.applicationContext)
         }
     }
 }

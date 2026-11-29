@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -56,6 +57,10 @@ import com.airwave.companion.ui.glass
 
 class MainActivity : ComponentActivity() {
 
+    private val linkDialog = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        CompanionLink.onDialogResult(this)
+    }
+
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         Headset.start(this)
     }
@@ -66,6 +71,8 @@ class MainActivity : ComponentActivity() {
         EqEngine.init(this)
         Headset.start(this)
         AudioStatus.start(this)
+        CompanionLink.launcher = { sender -> linkDialog.launch(IntentSenderRequest.Builder(sender).build()) }
+        CompanionLink.refresh(this)
         permissions.launch(neededPermissions())
         if (EqEngine.state.value.enabled) EqService.start(this)
 
@@ -90,8 +97,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        inForeground = true
         Headset.refresh()
         AudioStatus.refresh()
+    }
+
+    override fun onPause() {
+        inForeground = false
+        super.onPause()
+    }
+
+    companion object {
+        /** True while the app's own screen is showing (the connect pop-up stays quiet then). */
+        @Volatile var inForeground = false
     }
 
     private fun neededPermissions(): Array<String> = buildList {
