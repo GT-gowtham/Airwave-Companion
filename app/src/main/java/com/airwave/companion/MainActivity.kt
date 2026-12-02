@@ -49,6 +49,9 @@ import com.airwave.companion.ui.EqScreen
 import com.airwave.companion.ui.GlassBackground
 import com.airwave.companion.ui.HomeScreen
 import com.airwave.companion.ui.MusicCardOverlay
+import com.airwave.companion.ui.SettingsScreen
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -143,6 +146,7 @@ private fun App() {
     val scope = rememberCoroutineScope()
     val go: (Int) -> Unit = { scope.launch { pager.animateScrollToPage(it, animationSpec = pageSpring) } }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     GlassBackground {
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
             // iOS-like depth: the page you're leaving recedes and fades slightly.
@@ -154,7 +158,7 @@ private fun App() {
                     scaleY = 1f - 0.07f * f
                 },
             ) {
-                if (page == 0) HomeScreen(onOpenEq = { go(1) }, onOpenPlayer = { showPlayer = true }) else EqScreen()
+                if (page == 0) HomeScreen(onOpenEq = { go(1) }, onOpenPlayer = { showPlayer = true }, onOpenSettings = { showSettings = true }) else EqScreen()
             }
         }
         GlassTabBar(
@@ -168,6 +172,12 @@ private fun App() {
             enter = fadeIn() + scaleIn(spring(dampingRatio = 0.72f, stiffness = 420f), initialScale = 0.85f),
             exit = fadeOut() + scaleOut(targetScale = 0.9f),
         ) { MusicCardOverlay(onClose = { showPlayer = false }) }
+        // Settings slides in from the right, like an iOS push.
+        AnimatedVisibility(
+            visible = showSettings,
+            enter = slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 380f)) { it } + fadeIn(),
+            exit = slideOutHorizontally(spring(stiffness = 420f)) { it } + fadeOut(),
+        ) { SettingsScreen(onClose = { showSettings = false }) }
     }
 }
 

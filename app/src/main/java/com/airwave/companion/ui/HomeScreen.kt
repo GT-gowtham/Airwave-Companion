@@ -65,7 +65,7 @@ import com.airwave.companion.hasBtConnect
 import kotlinx.coroutines.delay
 
 @Composable
-fun HomeScreen(onOpenEq: () -> Unit, onOpenPlayer: () -> Unit) {
+fun HomeScreen(onOpenEq: () -> Unit, onOpenPlayer: () -> Unit, onOpenSettings: () -> Unit) {
     val ctx = LocalContext.current
     val g = LocalGlass.current
     val hs by Headset.state.collectAsState()
@@ -73,8 +73,6 @@ fun HomeScreen(onOpenEq: () -> Unit, onOpenPlayer: () -> Unit) {
     val audio by AudioStatus.state.collectAsState()
     val tr by NowPlaying.track.collectAsState()
     val npAccess by NowPlaying.hasAccess.collectAsState()
-    val theme by ThemePrefs.mode.collectAsState()
-    var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     val connected = hs.device != null
     var popupOn by remember { mutableStateOf(ConnectPopup.enabled(ctx)) }
@@ -85,6 +83,7 @@ fun HomeScreen(onOpenEq: () -> Unit, onOpenPlayer: () -> Unit) {
         while (true) {
             Headset.refresh(); AudioStatus.refresh()
             canOverlay = ConnectPopup.hasPermission(ctx) // picks up the permission after returning from Settings
+            popupOn = ConnectPopup.enabled(ctx)
             if (NowPlaying.checkAccess(ctx)) NowPlaying.start(ctx)
             CompanionLink.refresh(ctx)
             delay(2_000)
@@ -95,46 +94,12 @@ fun HomeScreen(onOpenEq: () -> Unit, onOpenPlayer: () -> Unit) {
         Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // ---- top bar: glass menu button ----
+        // ---- top bar: settings ----
         Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            Box(Modifier.align(Alignment.CenterEnd)) {
-                Box(
-                    Modifier.size(42.dp).glass(g, CircleShape).clickable { menu = true },
-                    contentAlignment = Alignment.Center,
-                ) { Text("•••", color = g.text, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    ThemeMode.entries.forEach { m ->
-                        DropdownMenuItem(
-                            text = { Text((if (theme == m) "✓  " else "     ") + "Theme: " + m.name.lowercase().replaceFirstChar { it.uppercase() }) },
-                            onClick = { ThemePrefs.set(ctx, m); menu = false },
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text((if (popupOn) "✓  " else "     ") + "Connect pop-up") },
-                        onClick = {
-                            popupOn = !popupOn; ConnectPopup.setEnabled(ctx, popupOn); menu = false
-                            if (popupOn && !canOverlay) ConnectPopup.openPermissionSettings(ctx)
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text((if (linked) "✓  Headphones linked" else "     Link headphones")) },
-                        onClick = { menu = false; if (!linked) CompanionLink.link(ctx, hs.device?.address) },
-                    )
-                    DropdownMenuItem(text = { Text("     Show pop-up now") }, onClick = {
-                        menu = false
-                        if (!canOverlay) ConnectPopup.openPermissionSettings(ctx)
-                        else ConnectPopup.show(ctx.applicationContext, hs.device, hs.name ?: "Noise Airwave Max XR")
-                    })
-                    DropdownMenuItem(text = { Text("     Rename headphones") }, onClick = {
-                        menu = false
-                        if (connected) renaming = true
-                        else android.widget.Toast.makeText(ctx, "Connect your Airwave first", android.widget.Toast.LENGTH_SHORT).show()
-                    })
-                    DropdownMenuItem(text = { Text("     Bluetooth settings") }, onClick = {
-                        menu = false; ctx.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                    })
-                }
-            }
+            Box(
+                Modifier.align(Alignment.CenterEnd).size(42.dp).glass(g, CircleShape).clickable(onClick = onOpenSettings),
+                contentAlignment = Alignment.Center,
+            ) { GearIcon(g.text) }
         }
 
         // ---- hero ----
@@ -293,34 +258,7 @@ fun HomeScreen(onOpenEq: () -> Unit, onOpenPlayer: () -> Unit) {
         Spacer(Modifier.height(104.dp)) // room for the floating tab bar
     }
 
-    if (renaming) {
-        val dev = hs.device
-        var text by remember { mutableStateOf(hs.name ?: "") }
-        AlertDialog(
-            onDismissRequest = { renaming = false },
-            title = { Text("Rename headphones") },
-            text = {
-                Column {
-                    Text("This is the name shown in Bluetooth settings on this phone.", fontSize = 13.sp, color = g.muted)
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(value = text, onValueChange = { text = it.take(40) }, singleLine = true)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    renaming = false
-                    if (dev == null) return@TextButton
-                    if (!linked) {
-                        android.widget.Toast.makeText(ctx, "Link your headphones first (••• → Link headphones)", android.widget.Toast.LENGTH_LONG).show()
-                    } else if (!com.airwave.companion.Headset.rename(ctx, dev, text)) {
-                        android.widget.Toast.makeText(ctx, "Couldn't rename. Try in Bluetooth settings.", android.widget.Toast.LENGTH_LONG).show()
-                    }
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
-            containerColor = if (g.dark) Color(0xFF1C1E24) else Color.White,
-        )
-    }
+    if (renaming) RenameDialog(onDone = { renaming = false })
 }
 
 private fun pct(v: Int, max: Int) = if (max == 0) 0 else v * 100 / max
