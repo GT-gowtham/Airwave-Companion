@@ -106,13 +106,14 @@ class EqService : Service() {
             }
         }
 
-        /** True when a Bluetooth audio output (A2DP / LE audio) is connected. */
+        /** True when the Airwave (not some other headphones) is a connected audio output. */
         fun headphonesConnected(ctx: Context): Boolean =
             ctx.getSystemService(android.media.AudioManager::class.java)
                 .getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
                 .any {
-                    it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                        (Build.VERSION.SDK_INT >= 31 && it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
+                    (it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                        (Build.VERSION.SDK_INT >= 31 && it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)) &&
+                        Headset.isAirwave(ctx, it.productName?.toString(), it.address)
                 }
         fun stop(ctx: Context) { ctx.stopService(Intent(ctx, EqService::class.java)) }
     }

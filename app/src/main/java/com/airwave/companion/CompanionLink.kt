@@ -85,7 +85,7 @@ class AirwaveCompanionService : CompanionDeviceService() {
 
     private fun appeared(address: String?) {
         val device = address?.let { a -> btAdapter()?.let { try { it.getRemoteDevice(a) } catch (_: Exception) { null } } }
-        val name = try { device?.name } catch (_: SecurityException) { null }
+        val name = device?.let { Headset.displayName(it) }
         ConnectEvents.connected(applicationContext, device, name ?: "Noise Airwave Max XR", source = "companion")
     }
 

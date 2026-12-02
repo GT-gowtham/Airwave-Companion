@@ -48,6 +48,17 @@ import com.airwave.companion.ui.AirwaveTheme
 import com.airwave.companion.ui.EqScreen
 import com.airwave.companion.ui.GlassBackground
 import com.airwave.companion.ui.HomeScreen
+import com.airwave.companion.ui.MusicCardOverlay
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import com.airwave.companion.ui.LocalGlass
 import com.airwave.companion.ui.NavGlyph
 import com.airwave.companion.ui.NavIcon
@@ -73,6 +84,7 @@ class MainActivity : ComponentActivity() {
         AudioStatus.start(this)
         CompanionLink.launcher = { sender -> linkDialog.launch(IntentSenderRequest.Builder(sender).build()) }
         CompanionLink.refresh(this)
+        NowPlaying.start(this)
         permissions.launch(neededPermissions())
         if (EqEngine.state.value.enabled) EqService.start(this)
 
@@ -130,6 +142,7 @@ private fun App() {
     val pager = rememberPagerState { 2 }
     val scope = rememberCoroutineScope()
     val go: (Int) -> Unit = { scope.launch { pager.animateScrollToPage(it, animationSpec = pageSpring) } }
+    var showPlayer by rememberSaveable { mutableStateOf(false) }
     GlassBackground {
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
             // iOS-like depth: the page you're leaving recedes and fades slightly.
@@ -141,7 +154,7 @@ private fun App() {
                     scaleY = 1f - 0.07f * f
                 },
             ) {
-                if (page == 0) HomeScreen(onOpenEq = { go(1) }) else EqScreen()
+                if (page == 0) HomeScreen(onOpenEq = { go(1) }, onOpenPlayer = { showPlayer = true }) else EqScreen()
             }
         }
         GlassTabBar(
@@ -149,6 +162,12 @@ private fun App() {
             onSelect = go,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp),
         )
+        // Floating music card pops over a dimmed screen.
+        AnimatedVisibility(
+            visible = showPlayer,
+            enter = fadeIn() + scaleIn(spring(dampingRatio = 0.72f, stiffness = 420f), initialScale = 0.85f),
+            exit = fadeOut() + scaleOut(targetScale = 0.9f),
+        ) { MusicCardOverlay(onClose = { showPlayer = false }) }
     }
 }
 

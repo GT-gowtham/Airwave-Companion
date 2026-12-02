@@ -58,6 +58,12 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import com.airwave.companion.ui.MusicCard
+import com.airwave.companion.ui.NavGlyph
+import com.airwave.companion.ui.NavIcon
 import com.airwave.companion.ui.AirwaveTheme
 import com.airwave.companion.ui.BatteryGlyph
 import com.airwave.companion.ui.LocalGlass
@@ -69,6 +75,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
  */
 object ConnectPopup {
     private const val SHOW_MS = 7_000L
+    private const val SHOW_MUSIC_MS = 12_000L
     private val main = Handler(Looper.getMainLooper())
     private var view: ComposeView? = null
     private var owner: OverlayOwner? = null
@@ -97,13 +104,20 @@ object ConnectPopup {
             title.value = name
             battery.value = device?.let { readBattery(it) }
             if (view == null) attach(ctx, device) else main.removeCallbacks(hideRunnable)
+            NowPlaying.start(ctx)
             visible.value = true
-            main.postDelayed(hideRunnable, SHOW_MS)
+            keepAlive()
             pollBattery(device, tries = 8)
         }
     }
 
     private val hideRunnable = Runnable { hide() }
+
+    /** Restart the auto-hide timer (called on show and whenever the card is touched). */
+    fun keepAlive() {
+        main.removeCallbacks(hideRunnable)
+        main.postDelayed(hideRunnable, if (NowPlaying.track.value.hasSong) SHOW_MUSIC_MS else SHOW_MS)
+    }
 
     fun hide() {
         visible.value = false
@@ -192,55 +206,87 @@ object ConnectPopup {
         val show by visible.collectAsState()
         val lvl by battery.collectAsState()
         val name by title.collectAsState()
-        val cardBg = if (g.dark) Color(0xF21C1E24) else Color(0xFAFFFFFF)
+        val tr by NowPlaying.track.collectAsState()
 
         AnimatedVisibility(
             visible = show,
             enter = slideInVertically(spring(dampingRatio = 0.8f, stiffness = 380f)) { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
         ) {
-            Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 12.dp)) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(36.dp))
-                        .background(cardBg)
-                        .background(Brush.verticalGradient(listOf(g.sheen, Color.Transparent)))
-                        .border(1.dp, Brush.verticalGradient(listOf(g.edgeTop, g.edgeBottom)), RoundedCornerShape(36.dp))
-                        .clickable(onClick = onOpen)
-                        .padding(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    // close button, top-right
-                    Box(Modifier.fillMaxWidth()) {
-                        Box(
-                            Modifier.align(Alignment.CenterEnd).size(30.dp).clip(CircleShape)
-                                .background(g.muted.copy(alpha = 0.18f)).clickable(onClick = onClose),
-                            contentAlignment = Alignment.Center,
-                        ) { Text("✕", fontSize = 13.sp, color = g.muted, fontWeight = FontWeight.Bold) }
-                    }
-                    Text(name, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = g.text)
-                    Image(
-                        painterResource(R.drawable.hero_headphones), contentDescription = null,
-                        modifier = Modifier.size(170.dp).padding(vertical = 8.dp),
-                    )
-                    // connected + battery pill
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                            .background(g.muted.copy(alpha = 0.12f)).padding(vertical = 14.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(g.good))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Connected", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = g.text)
-                        lvl?.let { b ->
-                            Spacer(Modifier.width(16.dp))
-                            BatteryGlyph(b, if (b <= 20) Color(0xFFE5484D) else g.text)
-                            Spacer(Modifier.width(6.dp))
-                            Text("$b%", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = g.text)
+            Box(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 18.dp)
+                    // any touch keeps the card up a little longer
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) { awaitPointerEvent(PointerEventPass.Initial); keepAlive() }
                         }
+                    },
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                if (tr.hasSong) {
+                    // Music is playing: the floating music card, headed by the headphones.
+                    MusicCard(tr) {
+                        NavIcon(NavGlyph.DEVICE, Color.White)
+                        Spacer(Modifier.width(8.dp))
+                        Text(name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                        lvl?.let { b ->
+                            Spacer(Modifier.width(10.dp))
+                            BatteryGlyph(b, if (b <= 20) Color(0xFFFF6B6B) else Color.White)
+                            Spacer(Modifier.width(4.dp))
+                            Text("$b%", color = Color.White, fontSize = 13.sp)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        CloseDot(Color.White, onClose)
                     }
+                } else {
+                    ConnectedCard(g, name, lvl, onClose, onOpen)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun CloseDot(tint: Color, onClose: () -> Unit) = Box(
+        Modifier.size(30.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)).clickable(onClick = onClose),
+        contentAlignment = Alignment.Center,
+    ) { Text("✕", fontSize = 13.sp, color = tint.copy(alpha = 0.8f), fontWeight = FontWeight.Bold) }
+
+    /** Nothing playing: a floating "Connected" card with the headphone photo and battery. */
+    @Composable
+    private fun ConnectedCard(g: com.airwave.companion.ui.Glass, name: String, lvl: Int?, onClose: () -> Unit, onOpen: () -> Unit) {
+        val cardBg = if (g.dark) Color(0xF21C1E24) else Color(0xFAFFFFFF)
+        Column(
+            Modifier
+                .widthIn(max = 380.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(34.dp))
+                .background(cardBg)
+                .background(Brush.verticalGradient(listOf(g.sheen, Color.Transparent)))
+                .border(1.dp, Brush.verticalGradient(listOf(g.edgeTop, g.edgeBottom)), RoundedCornerShape(34.dp))
+                .clickable(onClick = onOpen)
+                .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.fillMaxWidth()) { Box(Modifier.align(Alignment.CenterEnd)) { CloseDot(g.muted, onClose) } }
+            Text(name, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = g.text, maxLines = 1)
+            Image(
+                painterResource(R.drawable.hero_headphones), contentDescription = null,
+                modifier = Modifier.size(160.dp).padding(vertical = 8.dp),
+            )
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    .background(g.muted.copy(alpha = 0.12f)).padding(vertical = 13.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(g.good))
+                Spacer(Modifier.width(8.dp))
+                Text("Connected", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = g.text)
+                lvl?.let { b ->
+                    Spacer(Modifier.width(16.dp))
+                    BatteryGlyph(b, if (b <= 20) Color(0xFFE5484D) else g.text)
+                    Spacer(Modifier.width(6.dp))
+                    Text("$b%", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = g.text)
                 }
             }
         }

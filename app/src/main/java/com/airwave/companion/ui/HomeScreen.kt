@@ -25,6 +25,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Slider
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +38,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import com.airwave.companion.NowPlaying
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
@@ -58,14 +65,17 @@ import com.airwave.companion.hasBtConnect
 import kotlinx.coroutines.delay
 
 @Composable
-fun HomeScreen(onOpenEq: () -> Unit) {
+fun HomeScreen(onOpenEq: () -> Unit, onOpenPlayer: () -> Unit) {
     val ctx = LocalContext.current
     val g = LocalGlass.current
     val hs by Headset.state.collectAsState()
     val eq by EqEngine.state.collectAsState()
     val audio by AudioStatus.state.collectAsState()
+    val tr by NowPlaying.track.collectAsState()
+    val npAccess by NowPlaying.hasAccess.collectAsState()
     val theme by ThemePrefs.mode.collectAsState()
     var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
     val connected = hs.device != null
     var popupOn by remember { mutableStateOf(ConnectPopup.enabled(ctx)) }
     var canOverlay by remember { mutableStateOf(ConnectPopup.hasPermission(ctx)) }
@@ -75,6 +85,7 @@ fun HomeScreen(onOpenEq: () -> Unit) {
         while (true) {
             Headset.refresh(); AudioStatus.refresh()
             canOverlay = ConnectPopup.hasPermission(ctx) // picks up the permission after returning from Settings
+            if (NowPlaying.checkAccess(ctx)) NowPlaying.start(ctx)
             CompanionLink.refresh(ctx)
             delay(2_000)
         }
@@ -114,6 +125,11 @@ fun HomeScreen(onOpenEq: () -> Unit) {
                         if (!canOverlay) ConnectPopup.openPermissionSettings(ctx)
                         else ConnectPopup.show(ctx.applicationContext, hs.device, hs.name ?: "Noise Airwave Max XR")
                     })
+                    DropdownMenuItem(text = { Text("     Rename headphones") }, onClick = {
+                        menu = false
+                        if (connected) renaming = true
+                        else android.widget.Toast.makeText(ctx, "Connect your Airwave first", android.widget.Toast.LENGTH_SHORT).show()
+                    })
                     DropdownMenuItem(text = { Text("     Bluetooth settings") }, onClick = {
                         menu = false; ctx.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
                     })
@@ -131,6 +147,7 @@ fun HomeScreen(onOpenEq: () -> Unit) {
         Text(
             hs.name ?: "Airwave Max XR",
             fontSize = 24.sp, fontWeight = FontWeight.Bold, color = g.text, textAlign = TextAlign.Center, maxLines = 1,
+            modifier = Modifier.clickable(enabled = connected) { renaming = true },
         )
         Spacer(Modifier.height(10.dp))
 
@@ -212,31 +229,97 @@ fun HomeScreen(onOpenEq: () -> Unit) {
 
         Spacer(Modifier.height(10.dp))
 
-        // ---- playback ----
-        GlassCard {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                GlassButton("⏮", 52) { Media.key(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
-                GlassButton("⏯", 66, strong = true) { Media.key(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
-                GlassButton("⏭", 52) { Media.key(ctx, KeyEvent.KEYCODE_MEDIA_NEXT) }
+        // ---- now playing + playback ----
+        GlassCard(padding = 14.dp) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable {
+                    if (!npAccess) NowPlaying.openAccessSettings(ctx) else if (tr.hasSong) onOpenPlayer()
+                },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(g.fillStrong),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val art = tr.art
+                    if (art != null) Image(art.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    else SpeakerIcon(g.muted)
+                }
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    when {
+                        !npAccess -> {
+                            Text("See what's playing", color = g.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Tap to allow notification access", color = g.accent, fontSize = 12.sp)
+                        }
+                        !tr.hasSong -> Text("Nothing playing", color = g.muted, fontSize = 15.sp)
+                        else -> {
+                            Text(tr.title, color = g.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.basicMarquee())
+                            Text(tr.artist.ifBlank { tr.appLabel }, color = g.muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.basicMarquee())
+                        }
+                    }
+                }
+                if (npAccess && tr.hasSong) Text("›", color = g.muted, fontSize = 24.sp)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                GlassIconButton(Transport.PREV, 48) { NowPlaying.previous(ctx) }
+                GlassIconButton(if (tr.playing) Transport.PAUSE else Transport.PLAY, 60, strong = true) { NowPlaying.playPause(ctx) }
+                GlassIconButton(Transport.NEXT, 48) { NowPlaying.next(ctx) }
+            }
+            // Volume only works while the Airwave is connected.
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.alpha(if (connected) 1f else 0.4f)) {
                 SpeakerIcon(g.muted)
                 Slider(
                     value = audio.volume.toFloat(),
                     onValueChange = { AudioStatus.setVolume(it.toInt()) },
                     valueRange = 0f..audio.maxVolume.toFloat(),
+                    enabled = connected,
                     modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
                         activeTrackColor = g.accent,
                         inactiveTrackColor = g.fillStrong,
+                        disabledThumbColor = g.muted,
+                        disabledActiveTrackColor = g.muted,
+                        disabledInactiveTrackColor = g.fillStrong,
                     ),
                 )
-                Text("${pct(audio.volume, audio.maxVolume)}%", color = g.text, fontSize = 13.sp, modifier = Modifier.width(40.dp), textAlign = TextAlign.End)
+                Text(
+                    if (connected) "${pct(audio.volume, audio.maxVolume)}%" else "—",
+                    color = g.text, fontSize = 13.sp, modifier = Modifier.width(40.dp), textAlign = TextAlign.End,
+                )
             }
         }
 
         Spacer(Modifier.height(104.dp)) // room for the floating tab bar
+    }
+
+    if (renaming) {
+        val dev = hs.device
+        var text by remember { mutableStateOf(hs.name ?: "") }
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("Rename headphones") },
+            text = {
+                Column {
+                    Text("This is the name shown in Bluetooth settings on this phone.", fontSize = 13.sp, color = g.muted)
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(value = text, onValueChange = { text = it.take(40) }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    renaming = false
+                    if (dev == null) return@TextButton
+                    if (!linked) {
+                        android.widget.Toast.makeText(ctx, "Link your headphones first (••• → Link headphones)", android.widget.Toast.LENGTH_LONG).show()
+                    } else if (!com.airwave.companion.Headset.rename(ctx, dev, text)) {
+                        android.widget.Toast.makeText(ctx, "Couldn't rename. Try in Bluetooth settings.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
+            containerColor = if (g.dark) Color(0xFF1C1E24) else Color.White,
+        )
     }
 }
 
@@ -271,10 +354,10 @@ private fun Tile(
 }
 
 @Composable
-private fun GlassButton(glyph: String, sizeDp: Int, strong: Boolean = false, onClick: () -> Unit) {
+private fun GlassIconButton(kind: Transport, sizeDp: Int, strong: Boolean = false, onClick: () -> Unit) {
     val g = LocalGlass.current
     Box(
         Modifier.size(sizeDp.dp).glass(g, CircleShape, strong).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(glyph, fontSize = (sizeDp / 2.8).sp, color = g.text) }
+    ) { TransportIcon(kind, g.text, (sizeDp * 0.36).dp) }
 }

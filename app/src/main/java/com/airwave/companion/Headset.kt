@@ -93,11 +93,13 @@ object Headset {
         try {
             val devices = (a2dp?.connectedDevices.orEmpty() + hfp?.connectedDevices.orEmpty())
                 .distinctBy { it.address }
-            val pick = devices.firstOrNull { isNoise(it.name) } ?: devices.firstOrNull()
+            // Only the Airwave counts: other headphones you own are ignored by this app.
+            val pick = devices.firstOrNull { isAirwave(app, it.name, it.address) }
+            pick?.let { rememberAddress(app, it.address) }
             val prev = state.value
             val battery = pick?.let { readBattery(it) }
                 ?: prev.battery.takeIf { pick != null && pick.address == prev.device?.address }
-            state.value = HeadsetState(adapter.isEnabled, pick, pick?.name, battery)
+            state.value = HeadsetState(adapter.isEnabled, pick, pick?.let { displayName(it) }, battery)
         } catch (e: SecurityException) {
             state.value = HeadsetState()
         }
@@ -105,6 +107,35 @@ object Headset {
 
     fun isNoise(name: String?) =
         name != null && (name.contains("airwave", true) || name.contains("noise", true))
+
+    // ---- identity: by name the first time, then by Bluetooth address (survives a rename) ----
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("headset", Context.MODE_PRIVATE)
+
+    fun rememberAddress(ctx: Context, address: String) =
+        prefs(ctx).edit().putString("address", address.uppercase()).apply()
+
+    fun isAirwave(ctx: Context, name: String?, address: String?): Boolean =
+        isNoise(name) || (address != null && address.equals(prefs(ctx).getString("address", null), ignoreCase = true))
+
+    /** The name shown in Settings (the alias if you renamed it), else the headphones' own name. */
+    fun displayName(d: BluetoothDevice): String? = try {
+        (if (Build.VERSION.SDK_INT >= 30) d.alias else null) ?: d.name
+    } catch (_: SecurityException) { null }
+
+    /**
+     * Renames the headphones on this phone (the same as renaming them in Bluetooth settings).
+     * Android allows this for apps linked to the device as its companion.
+     */
+    fun rename(ctx: Context, d: BluetoothDevice, newName: String): Boolean {
+        val n = newName.trim().take(40)
+        if (n.isEmpty()) return false
+        val ok = try {
+            if (Build.VERSION.SDK_INT >= 31) d.setAlias(n) == android.bluetooth.BluetoothStatusCodes.SUCCESS
+            else d.javaClass.getMethod("setAlias", String::class.java).invoke(d, n) as? Boolean ?: false
+        } catch (_: Throwable) { false }
+        if (ok) refresh()
+        return ok
+    }
 
     private fun readBattery(d: BluetoothDevice): Int? = try {
         (d.javaClass.getMethod("getBatteryLevel").invoke(d) as Int).takeIf { it in 0..100 }

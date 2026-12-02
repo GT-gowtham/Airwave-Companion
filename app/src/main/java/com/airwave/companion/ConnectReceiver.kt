@@ -21,11 +21,12 @@ class ConnectReceiver : BroadcastReceiver() {
         if (!ctx.hasBtConnect()) return
         val device = IntentCompat.getParcelableExtra(intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
         val name = try { device.name } catch (_: SecurityException) { null }
-        if (!Headset.isNoise(name)) return
+        if (!Headset.isAirwave(ctx, name, device.address)) return
+        val shown = Headset.displayName(device) ?: name
 
         when (intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)) {
             BluetoothProfile.STATE_CONNECTED ->
-                ConnectEvents.connected(ctx.applicationContext, device, name ?: "Noise Airwave Max XR", source = "broadcast")
+                ConnectEvents.connected(ctx.applicationContext, device, shown ?: "Noise Airwave Max XR", source = "broadcast")
             BluetoothProfile.STATE_DISCONNECTED -> ConnectEvents.disconnected(ctx.applicationContext)
         }
     }
