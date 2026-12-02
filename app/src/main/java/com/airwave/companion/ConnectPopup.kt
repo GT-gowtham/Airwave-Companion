@@ -61,9 +61,12 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import com.airwave.companion.ui.MusicCard
 import com.airwave.companion.ui.NavGlyph
 import com.airwave.companion.ui.NavIcon
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.ui.platform.LocalContext
+import com.airwave.companion.ui.Transport
+import com.airwave.companion.ui.TransportIcon
 import com.airwave.companion.ui.AirwaveTheme
 import com.airwave.companion.ui.BatteryGlyph
 import com.airwave.companion.ui.LocalGlass
@@ -223,24 +226,7 @@ object ConnectPopup {
                     },
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                if (tr.hasSong) {
-                    // Music is playing: the floating music card, headed by the headphones.
-                    MusicCard(tr) {
-                        NavIcon(NavGlyph.DEVICE, Color.White)
-                        Spacer(Modifier.width(8.dp))
-                        Text(name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-                        lvl?.let { b ->
-                            Spacer(Modifier.width(10.dp))
-                            BatteryGlyph(b, if (b <= 20) Color(0xFFFF6B6B) else Color.White)
-                            Spacer(Modifier.width(4.dp))
-                            Text("$b%", color = Color.White, fontSize = 13.sp)
-                        }
-                        Spacer(Modifier.weight(1f))
-                        CloseDot(Color.White, onClose)
-                    }
-                } else {
-                    ConnectedCard(g, name, lvl, onClose, onOpen)
-                }
+                ConnectedCard(g, name, lvl, tr, onClose, onOpen)
             }
         }
     }
@@ -251,9 +237,12 @@ object ConnectPopup {
         contentAlignment = Alignment.Center,
     ) { Text("✕", fontSize = 13.sp, color = tint.copy(alpha = 0.8f), fontWeight = FontWeight.Bold) }
 
-    /** Nothing playing: a floating "Connected" card with the headphone photo and battery. */
+    /** Headphone photo, name and battery; plus the song name and play/pause when music is on. */
     @Composable
-    private fun ConnectedCard(g: com.airwave.companion.ui.Glass, name: String, lvl: Int?, onClose: () -> Unit, onOpen: () -> Unit) {
+    private fun ConnectedCard(
+        g: com.airwave.companion.ui.Glass, name: String, lvl: Int?, tr: Track,
+        onClose: () -> Unit, onOpen: () -> Unit,
+    ) {
         val cardBg = if (g.dark) Color(0xF21C1E24) else Color(0xFAFFFFFF)
         Column(
             Modifier
@@ -287,6 +276,24 @@ object ConnectPopup {
                     BatteryGlyph(b, if (b <= 20) Color(0xFFE5484D) else g.text)
                     Spacer(Modifier.width(6.dp))
                     Text("$b%", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = g.text)
+                }
+            }
+            if (tr.hasSong) {
+                val ctx = LocalContext.current
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                        .background(g.muted.copy(alpha = 0.12f)).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(tr.title, color = g.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.basicMarquee())
+                        if (tr.artist.isNotBlank()) Text(tr.artist, color = g.muted, fontSize = 12.sp, maxLines = 1)
+                    }
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).background(g.text).clickable { NowPlaying.playPause(ctx); keepAlive() },
+                        contentAlignment = Alignment.Center,
+                    ) { TransportIcon(if (tr.playing) Transport.PAUSE else Transport.PLAY, if (g.dark) Color.Black else Color.White, 18.dp) }
                 }
             }
         }
